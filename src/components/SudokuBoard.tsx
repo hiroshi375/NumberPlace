@@ -16,6 +16,7 @@ type Props = {
     selectedCol: number | null;
     onSelectCell: (row: number, col: number) => void;
     boardSize?: number;
+    isHighlightEnabled?: boolean;
 };
 
 export default function SudokuBoard({
@@ -27,6 +28,7 @@ export default function SudokuBoard({
     selectedCol,
     onSelectCell,
     boardSize = 324,
+    isHighlightEnabled = true,
 }: Props) {
     const outerBorderWidth = 4;
     const thinLineWidth = 1;
@@ -81,17 +83,23 @@ export default function SudokuBoard({
                     <View key={row} style={styles.row}>
                         {rowValues.map((value, col) => {
                             const isSelected =
-                                selectedRow === row && selectedCol === col;
+                                isHighlightEnabled &&
+                                selectedRow === row &&
+                                selectedCol === col;
 
                             const isRelated =
+                                isHighlightEnabled &&
                                 selectedRow !== null &&
                                 selectedCol !== null &&
                                 (selectedRow === row || selectedCol === col);
 
                             const isSameNumber =
-                                selectedValue !== 0 && value === selectedValue;
+                                isHighlightEnabled &&
+                                selectedValue !== 0 &&
+                                value === selectedValue;
 
                             const isSameNumberRelated =
+                                isHighlightEnabled &&
                                 selectedValue !== 0 &&
                                 sameNumberPositions.some(
                                     (position) =>
@@ -100,6 +108,7 @@ export default function SudokuBoard({
                                 );
 
                             const isSameNumberBlockRelated =
+                                isHighlightEnabled &&
                                 selectedValue !== 0 &&
                                 sameNumberPositions.some((position) => {
                                     const sameNumberBlockRow = Math.floor(

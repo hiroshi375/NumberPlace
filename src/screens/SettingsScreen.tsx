@@ -3,20 +3,28 @@ import { useCallback, useEffect, useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 import { Card, Switch, Text } from "react-native-paper";
 
-import AppButton from "../components/AppButton";
-import { AUTO_MEMO_ENABLED_STORAGE_KEY } from "../constants/settings";
+import {
+    AUTO_MEMO_ENABLED_STORAGE_KEY,
+    HIGHLIGHT_ENABLED_STORAGE_KEY,
+} from "../constants/settings";
 
 export default function SettingsScreen() {
+    const [isHighlightEnabled, setIsHighlightEnabled] = useState(true);
     const [isAutoMemoEnabled, setIsAutoMemoEnabled] = useState(false);
     const [isLoading, setIsLoading] = useState(true);
 
     const loadSettings = useCallback(async () => {
         try {
-            const value = await AsyncStorage.getItem(
-                AUTO_MEMO_ENABLED_STORAGE_KEY,
-            );
+            const [highlightValue, autoMemoValue] = await Promise.all([
+                AsyncStorage.getItem(HIGHLIGHT_ENABLED_STORAGE_KEY),
+                AsyncStorage.getItem(AUTO_MEMO_ENABLED_STORAGE_KEY),
+            ]);
 
-            setIsAutoMemoEnabled(value === "true");
+            // 未設定の場合はハイライトON
+            setIsHighlightEnabled(highlightValue !== "false");
+
+            // 未設定の場合は自動メモOFF
+            setIsAutoMemoEnabled(autoMemoValue === "true");
         } catch (error) {
             console.error("Load settings error:", error);
             Alert.alert("エラー", "設定の読み込みに失敗しました。");
@@ -28,6 +36,20 @@ export default function SettingsScreen() {
     useEffect(() => {
         loadSettings();
     }, [loadSettings]);
+
+    const handleChangeHighlight = async (value: boolean) => {
+        try {
+            setIsHighlightEnabled(value);
+
+            await AsyncStorage.setItem(
+                HIGHLIGHT_ENABLED_STORAGE_KEY,
+                String(value),
+            );
+        } catch (error) {
+            console.error("Save highlight setting error:", error);
+            Alert.alert("エラー", "ハイライト設定の保存に失敗しました。");
+        }
+    };
 
     const handleChangeAutoMemo = async (value: boolean) => {
         try {
@@ -59,9 +81,27 @@ export default function SettingsScreen() {
 
                     <View style={styles.settingRow}>
                         <View style={styles.settingTextArea}>
+                            <Text style={styles.settingTitle}>
+                                ハイライト機能
+                            </Text>
+                            <Text style={styles.settingDescription}>
+                                選択セル、同じ行・列、同じ数字のセルを強調表示します。
+                            </Text>
+                        </View>
+
+                        <Switch
+                            value={isHighlightEnabled}
+                            onValueChange={handleChangeHighlight}
+                        />
+                    </View>
+
+                    <View style={styles.separator} />
+
+                    <View style={styles.settingRow}>
+                        <View style={styles.settingTextArea}>
                             <Text style={styles.settingTitle}>自動メモ</Text>
                             <Text style={styles.settingDescription}>
-                                空欄セルに、同じ行・列に入っている数字を除外した候補を自動表示します。
+                                空欄セルに、同じ行・列・3×3マスに入っている数字を除外した候補を自動表示します。
                             </Text>
                         </View>
 
@@ -72,10 +112,6 @@ export default function SettingsScreen() {
                     </View>
                 </Card.Content>
             </Card>
-
-            <AppButton mode="outlined" onPress={loadSettings}>
-                設定を再読み込み
-            </AppButton>
         </View>
     );
 }
@@ -121,5 +157,10 @@ const styles = StyleSheet.create({
         fontSize: 13,
         lineHeight: 19,
         color: "#6b7280",
+    },
+    separator: {
+        height: 1,
+        backgroundColor: "#e5e7eb",
+        marginVertical: 16,
     },
 });

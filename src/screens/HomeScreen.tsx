@@ -61,6 +61,13 @@ export default function HomeScreen({ navigation }: Props) {
                     ランキング
                 </AppButton>
 
+                <AppButton
+                    mode="outlined"
+                    onPress={() => navigation.navigate("Settings")}
+                >
+                    設定
+                </AppButton>
+
                 {isAdmin && (
                     <AppButton onPress={() => navigation.navigate("AdminHome")}>
                         管理者メニュー

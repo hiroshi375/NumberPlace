@@ -16,7 +16,10 @@ import NumberPad from "../components/NumberPad";
 import SudokuBoard from "../components/SudokuBoard";
 import { client } from "../lib/client";
 
-import { AUTO_MEMO_ENABLED_STORAGE_KEY } from "../constants/settings";
+import {
+    AUTO_MEMO_ENABLED_STORAGE_KEY,
+    HIGHLIGHT_ENABLED_STORAGE_KEY,
+} from "../constants/settings";
 import type { RootStackParamList } from "../types/navigation";
 import type {
     MemoBoard,
@@ -63,6 +66,7 @@ export default function GameScreen({ route, navigation }: Props) {
     const [board, setBoard] = useState<SudokuBoardType>([]);
     const [memos, setMemos] = useState<MemoBoard>(createEmptyMemoBoard());
     const [isAutoMemoEnabled, setIsAutoMemoEnabled] = useState(false);
+    const [isHighlightEnabled, setIsHighlightEnabled] = useState(true);
 
     const [selectedRow, setSelectedRow] = useState<number | null>(null);
     const [selectedCol, setSelectedCol] = useState<number | null>(null);
@@ -214,11 +218,13 @@ export default function GameScreen({ route, navigation }: Props) {
 
     const loadSettings = useCallback(async () => {
         try {
-            const value = await AsyncStorage.getItem(
-                AUTO_MEMO_ENABLED_STORAGE_KEY,
-            );
+            const [highlightValue, autoMemoValue] = await Promise.all([
+                AsyncStorage.getItem(HIGHLIGHT_ENABLED_STORAGE_KEY),
+                AsyncStorage.getItem(AUTO_MEMO_ENABLED_STORAGE_KEY),
+            ]);
 
-            setIsAutoMemoEnabled(value === "true");
+            setIsHighlightEnabled(highlightValue !== "false");
+            setIsAutoMemoEnabled(autoMemoValue === "true");
         } catch (error) {
             console.error("Load settings error:", error);
         }
@@ -572,6 +578,7 @@ export default function GameScreen({ route, navigation }: Props) {
                     selectedCol={selectedCol}
                     onSelectCell={handleSelectCell}
                     boardSize={boardSize}
+                    isHighlightEnabled={isHighlightEnabled}
                 />
 
                 <NumberPad
