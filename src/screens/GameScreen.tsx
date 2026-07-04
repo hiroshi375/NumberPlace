@@ -1,3 +1,4 @@
+import { useFocusEffect } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { getCurrentUser } from "aws-amplify/auth";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -15,6 +16,7 @@ import NumberPad from "../components/NumberPad";
 import SudokuBoard from "../components/SudokuBoard";
 import { client } from "../lib/client";
 
+import { AUTO_MEMO_ENABLED_STORAGE_KEY } from "../constants/settings";
 import type { RootStackParamList } from "../types/navigation";
 import type {
     MemoBoard,
@@ -24,13 +26,17 @@ import { calculateScore } from "../utils/score";
 import {
     cloneBoard,
     countFilledCells,
+    createAutoMemoBoard,
     createEmptyMemoBoard,
     createInitialBoardFromPuzzle,
+    fillSingleCandidateCells,
     isBoardCleared,
     isGivenCell,
     parseBoardJson,
 } from "../utils/sudoku";
 import { formatElapsedTime } from "../utils/time";
+
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Game">;
 
@@ -56,6 +62,7 @@ export default function GameScreen({ route, navigation }: Props) {
     const [solution, setSolution] = useState<SudokuBoardType>([]);
     const [board, setBoard] = useState<SudokuBoardType>([]);
     const [memos, setMemos] = useState<MemoBoard>(createEmptyMemoBoard());
+    const [isAutoMemoEnabled, setIsAutoMemoEnabled] = useState(false);
 
     const [selectedRow, setSelectedRow] = useState<number | null>(null);
     const [selectedCol, setSelectedCol] = useState<number | null>(null);
@@ -118,6 +125,14 @@ export default function GameScreen({ route, navigation }: Props) {
                 .map(({ value }) => value),
         );
     }, [board, wrongCells]);
+
+    const displayMemos = useMemo(() => {
+        if (!isAutoMemoEnabled || board.length !== 9) {
+            return memos;
+        }
+
+        return createAutoMemoBoard(board);
+    }, [board, isAutoMemoEnabled, memos]);
 
     useEffect(() => {
         if (isCleared || isPaused) {
@@ -197,10 +212,29 @@ export default function GameScreen({ route, navigation }: Props) {
         }
     }, [navigation, stageId]);
 
+    const loadSettings = useCallback(async () => {
+        try {
+            const value = await AsyncStorage.getItem(
+                AUTO_MEMO_ENABLED_STORAGE_KEY,
+            );
+
+            setIsAutoMemoEnabled(value === "true");
+        } catch (error) {
+            console.error("Load settings error:", error);
+        }
+    }, []);
+
     useEffect(() => {
         loadUser();
         loadStage();
-    }, [loadUser, loadStage]);
+        loadSettings();
+    }, [loadUser, loadStage, loadSettings]);
+
+    useFocusEffect(
+        useCallback(() => {
+            loadSettings();
+        }, [loadSettings]),
+    );
 
     const handleSelectCell = (row: number, col: number) => {
         if (isPaused) {
@@ -228,6 +262,14 @@ export default function GameScreen({ route, navigation }: Props) {
         }
 
         if (isMemoMode) {
+            if (isAutoMemoEnabled) {
+                Alert.alert(
+                    "自動メモが有効です",
+                    "自動メモが有効な間は、手動メモは編集できません。",
+                );
+                return;
+            }
+
             setMemos((current) => {
                 const next = current.map((row) => row.map((cell) => [...cell]));
                 const currentMemos = next[selectedRow][selectedCol];
@@ -441,6 +483,33 @@ export default function GameScreen({ route, navigation }: Props) {
         }
     };
 
+    useEffect(() => {
+        if (
+            !isAutoMemoEnabled ||
+            isPaused ||
+            isCleared ||
+            board.length !== 9 ||
+            solution.length !== 9
+        ) {
+            return;
+        }
+
+        const { nextBoard, filledCount } = fillSingleCandidateCells(board);
+
+        if (filledCount === 0) {
+            return;
+        }
+
+        setBoard(nextBoard);
+
+        if (isBoardCleared(nextBoard, solution)) {
+            void handleClear(nextBoard);
+        }
+
+        // handleClear を依存配列に入れると毎回再生成されて不要に再実行されやすいため除外
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [board, isAutoMemoEnabled, isPaused, isCleared, solution]);
+
     const handlePause = () => {
         Alert.alert("確認", "ゲームを一時停止しますか？", [
             {
@@ -484,6 +553,9 @@ export default function GameScreen({ route, navigation }: Props) {
                         <Text style={styles.infoText}>
                             ミス: {mistakes} / ヒント: {hintsUsed}
                         </Text>
+                        <Text style={styles.infoText}>
+                            自動メモ: {isAutoMemoEnabled ? "ON" : "OFF"}
+                        </Text>
                     </Card.Content>
                 </Card>
 
@@ -494,7 +566,7 @@ export default function GameScreen({ route, navigation }: Props) {
                 <SudokuBoard
                     puzzle={puzzle}
                     board={board}
-                    memos={memos}
+                    memos={displayMemos}
                     wrongCells={wrongCells}
                     selectedRow={selectedRow}
                     selectedCol={selectedCol}
@@ -528,6 +600,14 @@ export default function GameScreen({ route, navigation }: Props) {
                             一時停止
                         </AppButton>
                     </View>
+                </View>
+                <View style={styles.settingsButtonArea}>
+                    <AppButton
+                        mode="outlined"
+                        onPress={() => navigation.navigate("Settings")}
+                    >
+                        設定
+                    </AppButton>
                 </View>
             </ScrollView>
 
@@ -659,5 +739,8 @@ const styles = StyleSheet.create({
         fontSize: 14,
         color: "#6b7280",
         marginBottom: 16,
+    },
+    settingsButtonArea: {
+        marginTop: 8,
     },
 });

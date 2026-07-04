@@ -195,3 +195,99 @@ function validatePuzzleMatchesSolution(
 
     return { ok: true };
 }
+
+export function getAutoMemoNumbers(
+    board: SudokuBoard,
+    row: number,
+    col: number,
+): number[] {
+    if (board[row][col] !== 0) {
+        return [];
+    }
+
+    const usedNumbers = new Set<number>();
+
+    // 同じ行にある数字を除外対象にする
+    for (let currentCol = 0; currentCol < 9; currentCol += 1) {
+        const value = board[row][currentCol];
+
+        if (value >= 1 && value <= 9) {
+            usedNumbers.add(value);
+        }
+    }
+
+    // 同じ列にある数字を除外対象にする
+    for (let currentRow = 0; currentRow < 9; currentRow += 1) {
+        const value = board[currentRow][col];
+
+        if (value >= 1 && value <= 9) {
+            usedNumbers.add(value);
+        }
+    }
+
+    // 同じ3×3マスにある数字を除外対象にする
+    const blockStartRow = Math.floor(row / 3) * 3;
+    const blockStartCol = Math.floor(col / 3) * 3;
+
+    for (
+        let currentRow = blockStartRow;
+        currentRow < blockStartRow + 3;
+        currentRow += 1
+    ) {
+        for (
+            let currentCol = blockStartCol;
+            currentCol < blockStartCol + 3;
+            currentCol += 1
+        ) {
+            const value = board[currentRow][currentCol];
+
+            if (value >= 1 && value <= 9) {
+                usedNumbers.add(value);
+            }
+        }
+    }
+
+    return [1, 2, 3, 4, 5, 6, 7, 8, 9].filter(
+        (number) => !usedNumbers.has(number),
+    );
+}
+
+export function createAutoMemoBoard(board: SudokuBoard): MemoBoard {
+    return board.map((rowValues, row) =>
+        rowValues.map((_, col) => getAutoMemoNumbers(board, row, col)),
+    );
+}
+
+export function fillSingleCandidateCells(board: SudokuBoard): {
+    nextBoard: SudokuBoard;
+    filledCount: number;
+} {
+    const nextBoard = cloneBoard(board);
+    let filledCount = 0;
+    let changed = true;
+
+    while (changed) {
+        changed = false;
+
+        for (let row = 0; row < 9; row += 1) {
+            for (let col = 0; col < 9; col += 1) {
+                if (nextBoard[row][col] !== 0) {
+                    continue;
+                }
+
+                const candidates = getAutoMemoNumbers(nextBoard, row, col);
+
+                if (candidates.length === 1) {
+                    nextBoard[row][col] = candidates[0];
+                    filledCount += 1;
+                    changed = true;
+                }
+            }
+        }
+    }
+
+    return {
+        nextBoard,
+        filledCount,
+    };
+}

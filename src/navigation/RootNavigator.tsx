@@ -6,6 +6,7 @@ import GameScreen from "../screens/GameScreen";
 import HomeScreen from "../screens/HomeScreen";
 import ProfileScreen from "../screens/ProfileScreen";
 import RankingScreen from "../screens/RankingScreen";
+import SettingsScreen from "../screens/SettingsScreen";
 import StageAdminScreen from "../screens/StageAdminScreen";
 import StageEditScreen from "../screens/StageEditScreen";
 import StageImportScreen from "../screens/StageImportScreen";
@@ -63,6 +64,11 @@ export default function RootNavigator() {
                     name="StageImport"
                     component={StageImportScreen}
                     options={{ title: "ステージインポート" }}
+                />
+                <Stack.Screen
+                    name="Settings"
+                    component={SettingsScreen}
+                    options={{ title: "設定" }}
                 />
             </Stack.Navigator>
         </NavigationContainer>

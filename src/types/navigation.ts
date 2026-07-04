@@ -14,4 +14,5 @@ export type RootStackParamList = {
         stageId?: string;
     };
     StageImport: undefined;
+    Settings: undefined;
 };
