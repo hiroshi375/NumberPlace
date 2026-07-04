@@ -91,6 +91,18 @@ export default function GameScreen({ route, navigation }: Props) {
         return countFilledCells(board, puzzle);
     }, [board, puzzle]);
 
+    const emptyCellCount = useMemo(() => {
+        if (puzzle.length !== 9) {
+            return 0;
+        }
+
+        return puzzle.flat().filter((value) => value === 0).length;
+    }, [puzzle]);
+
+    const remainingCellCount = useMemo(() => {
+        return Math.max(emptyCellCount - filledCells, 0);
+    }, [emptyCellCount, filledCells]);
+
     const score = useMemo(() => {
         return calculateScore({
             filledCells,
@@ -545,23 +557,62 @@ export default function GameScreen({ route, navigation }: Props) {
             >
                 <Card style={styles.infoCard}>
                     <Card.Content>
-                        <Text style={styles.stageTitle}>{stage.title}</Text>
-                        <Text style={styles.infoText}>
-                            プレイヤー: {displayName}
-                        </Text>
-                        <Text style={styles.infoText}>
-                            難易度: {"⭐️".repeat(stage.difficulty)}
-                        </Text>
-                        <Text style={styles.infoText}>
-                            時間: {formatElapsedTime(elapsedSeconds)}
-                        </Text>
-                        <Text style={styles.infoText}>スコア: {score}</Text>
-                        <Text style={styles.infoText}>
-                            ミス: {mistakes} / ヒント: {hintsUsed}
-                        </Text>
-                        <Text style={styles.infoText}>
-                            自動メモ: {isAutoMemoEnabled ? "ON" : "OFF"}
-                        </Text>
+                        <View style={styles.infoGridRow}>
+                            <View style={styles.infoGridLeft}>
+                                <Text style={styles.stageTitle}>
+                                    {stage.title}
+                                </Text>
+                            </View>
+
+                            <View style={styles.infoGridRight}>
+                                <Text style={styles.infoText}>
+                                    難易度: {"⭐️".repeat(stage.difficulty)}
+                                </Text>
+                            </View>
+                        </View>
+
+                        <View style={styles.infoGridRow}>
+                            <View style={styles.infoGridLeft}>
+                                <Text style={styles.infoText}>
+                                    プレイヤー: {displayName}
+                                </Text>
+                            </View>
+
+                            <View style={styles.infoGridRight}>
+                                <Text style={styles.infoText}>
+                                    時間: {formatElapsedTime(elapsedSeconds)}
+                                </Text>
+                            </View>
+                        </View>
+
+                        <View style={styles.infoGridRow}>
+                            <View style={styles.infoGridLeft}>
+                                <Text style={styles.infoText}>
+                                    スコア: {score}
+                                </Text>
+                            </View>
+
+                            <View style={styles.infoGridRight}>
+                                <Text style={styles.infoText}>
+                                    入力済み: {filledCells}　残り:{" "}
+                                    {remainingCellCount}
+                                </Text>
+                            </View>
+                        </View>
+
+                        <View style={styles.infoGridRow}>
+                            <View style={styles.infoGridLeft}>
+                                <Text style={styles.infoText}>
+                                    ミス: {mistakes} / ヒント: {hintsUsed}
+                                </Text>
+                            </View>
+
+                            <View style={styles.infoGridRight}>
+                                <Text style={styles.infoText}>
+                                    自動メモ: {isAutoMemoEnabled ? "ON" : "OFF"}
+                                </Text>
+                            </View>
+                        </View>
                     </Card.Content>
                 </Card>
 
@@ -749,5 +800,18 @@ const styles = StyleSheet.create({
     },
     settingsButtonArea: {
         marginTop: 8,
+    },
+    infoGridRow: {
+        flexDirection: "row",
+        alignItems: "center",
+        marginBottom: 2,
+    },
+    infoGridLeft: {
+        flex: 1,
+        paddingRight: 8,
+    },
+    infoGridRight: {
+        flex: 1,
+        paddingLeft: 8,
     },
 });
