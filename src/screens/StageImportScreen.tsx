@@ -1,9 +1,10 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { getCurrentUser } from "aws-amplify/auth";
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
 import * as ImagePicker from "expo-image-picker";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
     ActivityIndicator,
     Alert,
@@ -12,16 +13,53 @@ import {
     StyleSheet,
     View,
 } from "react-native";
-import { Switch, Text, TextInput } from "react-native-paper";
+import { SegmentedButtons, Switch, Text, TextInput } from "react-native-paper";
 import StageBoardEditor from "../components/StageBoardEditor";
 
 import AppButton from "../components/AppButton";
 import { client } from "../lib/client";
 import type { RootStackParamList } from "../types/navigation";
+import { validateStageBoards } from "../utils/sudoku";
 
 type Props = NativeStackScreenProps<RootStackParamList, "StageImport">;
 
 type Board = number[][];
+
+type DifficultyLabel = "初級" | "中級" | "上級";
+
+const DIFFICULTY_LABELS: DifficultyLabel[] = ["初級", "中級", "上級"];
+
+const getDifficultyFromLabel = (label: DifficultyLabel) => {
+    switch (label) {
+        case "初級":
+            return 1;
+        case "中級":
+            return 3;
+        case "上級":
+            return 5;
+        default:
+            return 1;
+    }
+};
+
+const normalizeStageNumberForId = (stageNumber: string) => {
+    return stageNumber.trim().padStart(3, "0");
+};
+
+const normalizeStageNumberForTitle = (stageNumber: string) => {
+    return String(Number(stageNumber.trim()));
+};
+
+const formatStageId = (stageNumber: string) => {
+    return `stage-${normalizeStageNumberForId(stageNumber)}`;
+};
+
+const formatStageTitle = (
+    difficultyLabel: DifficultyLabel,
+    stageNumber: string,
+) => {
+    return `${difficultyLabel} ${normalizeStageNumberForTitle(stageNumber)}`;
+};
 
 const createEmptyBoard = (): Board =>
     Array.from({ length: 9 }, () => Array.from({ length: 9 }, () => 0));
@@ -35,6 +73,18 @@ type ImportStage = {
     solution: Board;
     isPublished?: boolean;
 };
+
+type StageImportDraft = {
+    stageNumber: string;
+    difficultyLabel: DifficultyLabel;
+    isPublished: boolean;
+    puzzleBoard: Board;
+    solutionBoard: Board;
+    puzzleImageUri: string | null;
+    solutionImageUri: string | null;
+};
+
+const STAGE_IMPORT_DRAFT_STORAGE_KEY = "number-place-stage-import-draft";
 
 const SAMPLE_IMPORT_JSON = `[
   {
@@ -147,6 +197,14 @@ function parseImportJson(text: string): ImportStage[] {
             false,
         );
 
+        const boardValidation = validateStageBoards(puzzle, solution);
+
+        if (!boardValidation.ok) {
+            throw new Error(
+                `${index + 1}件目: ${boardValidation.message ?? "問題または解答の内容が正しくありません。"}`,
+            );
+        }
+
         return {
             stageId: stage.stageId,
             title: stage.title,
@@ -176,10 +234,9 @@ export default function StageImportScreen({ navigation }: Props) {
     const [stages, setStages] = useState<ImportStage[]>([]);
     const [isImporting, setIsImporting] = useState(false);
 
-    const [stageId, setStageId] = useState("");
-    const [title, setTitle] = useState("");
-    const [difficulty, setDifficulty] = useState("1");
-    const [difficultyLabel, setDifficultyLabel] = useState("初級");
+    const [stageNumber, setStageNumber] = useState("");
+    const [difficultyLabel, setDifficultyLabel] =
+        useState<DifficultyLabel>("初級");
     const [isPublished, setIsPublished] = useState(true);
 
     const [puzzleBoard, setPuzzleBoard] = useState<Board>(createEmptyBoard());
@@ -197,6 +254,55 @@ export default function StageImportScreen({ navigation }: Props) {
 
     const isParsing = isParsingPuzzle || isParsingSolution;
 
+    useEffect(() => {
+        const restoreDraft = async () => {
+            try {
+                const draftJson = await AsyncStorage.getItem(
+                    STAGE_IMPORT_DRAFT_STORAGE_KEY,
+                );
+
+                if (!draftJson) {
+                    return;
+                }
+
+                const draft = JSON.parse(draftJson) as StageImportDraft;
+
+                setStageNumber(draft.stageNumber);
+                setDifficultyLabel(draft.difficultyLabel);
+                setIsPublished(draft.isPublished);
+                setPuzzleBoard(draft.puzzleBoard);
+                setSolutionBoard(draft.solutionBoard);
+                setPuzzleImageUri(draft.puzzleImageUri);
+                setSolutionImageUri(draft.solutionImageUri);
+            } catch (error) {
+                console.error("Restore stage import draft error:", error);
+            }
+        };
+
+        restoreDraft();
+    }, []);
+
+    const saveDraft = async () => {
+        const draft: StageImportDraft = {
+            stageNumber,
+            difficultyLabel,
+            isPublished,
+            puzzleBoard,
+            solutionBoard,
+            puzzleImageUri,
+            solutionImageUri,
+        };
+
+        await AsyncStorage.setItem(
+            STAGE_IMPORT_DRAFT_STORAGE_KEY,
+            JSON.stringify(draft),
+        );
+    };
+
+    const clearDraft = async () => {
+        await AsyncStorage.removeItem(STAGE_IMPORT_DRAFT_STORAGE_KEY);
+    };
+
     const captureAndParseBoard = async (target: "puzzle" | "solution") => {
         try {
             const permissionResult =
@@ -210,9 +316,12 @@ export default function StageImportScreen({ navigation }: Props) {
                 return;
             }
 
+            await saveDraft();
+
             const result = await ImagePicker.launchCameraAsync({
                 mediaTypes: ["images"],
                 allowsEditing: true,
+                aspect: [1, 1],
                 quality: 0.7,
                 base64: true,
             });
@@ -262,10 +371,42 @@ export default function StageImportScreen({ navigation }: Props) {
             if (target === "puzzle") {
                 setPuzzleImageUri(asset.uri);
                 setPuzzleBoard(data.board);
+
+                const draft: StageImportDraft = {
+                    stageNumber,
+                    difficultyLabel,
+                    isPublished,
+                    puzzleBoard,
+                    solutionBoard: data.board,
+                    puzzleImageUri,
+                    solutionImageUri: asset.uri,
+                };
+
+                await AsyncStorage.setItem(
+                    STAGE_IMPORT_DRAFT_STORAGE_KEY,
+                    JSON.stringify(draft),
+                );
+
                 Alert.alert("読み取り完了", "問題画像を盤面に変換しました。");
             } else {
                 setSolutionImageUri(asset.uri);
                 setSolutionBoard(data.board);
+
+                const draft: StageImportDraft = {
+                    stageNumber,
+                    difficultyLabel,
+                    isPublished,
+                    puzzleBoard: data.board,
+                    solutionBoard,
+                    puzzleImageUri: asset.uri,
+                    solutionImageUri,
+                };
+
+                await AsyncStorage.setItem(
+                    STAGE_IMPORT_DRAFT_STORAGE_KEY,
+                    JSON.stringify(draft),
+                );
+
                 Alert.alert("読み取り完了", "解答画像を盤面に変換しました。");
             }
         } catch (error) {
@@ -278,26 +419,22 @@ export default function StageImportScreen({ navigation }: Props) {
     };
 
     const handleSaveCameraImport = async () => {
-        if (!stageId.trim()) {
-            Alert.alert("入力確認", "ステージIDを入力してください。");
+        if (!stageNumber.trim()) {
+            Alert.alert("入力確認", "ステージID番号を入力してください。");
             return;
         }
 
-        if (!title.trim()) {
-            Alert.alert("入力確認", "タイトルを入力してください。");
+        if (!/^\d+$/.test(stageNumber.trim())) {
+            Alert.alert(
+                "入力確認",
+                "ステージID番号は数字のみで入力してください。",
+            );
             return;
         }
 
-        const difficultyNumber = Number(difficulty);
-
-        if (
-            !Number.isInteger(difficultyNumber) ||
-            difficultyNumber < 1 ||
-            difficultyNumber > 5
-        ) {
-            Alert.alert("入力確認", "難易度は1〜5の整数で入力してください。");
-            return;
-        }
+        const formattedStageId = formatStageId(stageNumber);
+        const formattedTitle = formatStageTitle(difficultyLabel, stageNumber);
+        const difficultyNumber = getDifficultyFromLabel(difficultyLabel);
 
         try {
             validateBoard(puzzleBoard, "問題", true);
@@ -312,6 +449,17 @@ export default function StageImportScreen({ navigation }: Props) {
             return;
         }
 
+        const boardValidation = validateStageBoards(puzzleBoard, solutionBoard);
+
+        if (!boardValidation.ok) {
+            Alert.alert(
+                "保存できません",
+                boardValidation.message ??
+                    "問題または解答の内容が正しくありません。",
+            );
+            return;
+        }
+
         try {
             setIsSaving(true);
 
@@ -321,7 +469,7 @@ export default function StageImportScreen({ navigation }: Props) {
             const existing = await client.models.Stage.list({
                 filter: {
                     stageId: {
-                        eq: stageId.trim(),
+                        eq: formattedStageId,
                     },
                 },
             });
@@ -329,10 +477,10 @@ export default function StageImportScreen({ navigation }: Props) {
             const existingStage = existing.data?.[0];
 
             const payload = {
-                stageId: stageId.trim(),
-                title: title.trim(),
+                stageId: formattedStageId,
+                title: formattedTitle,
                 difficulty: difficultyNumber,
-                difficultyLabel: difficultyLabel.trim(),
+                difficultyLabel,
                 puzzleJson: JSON.stringify(puzzleBoard),
                 solutionJson: JSON.stringify(solutionBoard),
                 givensCount: countGivens(puzzleBoard),
@@ -345,16 +493,22 @@ export default function StageImportScreen({ navigation }: Props) {
                     id: existingStage.id,
                     ...payload,
                 });
-
-                Alert.alert("保存完了", "既存ステージを更新しました。");
+                await clearDraft();
+                Alert.alert(
+                    "チェックOK。保存完了",
+                    "既存ステージを更新しました。",
+                );
             } else {
                 await client.models.Stage.create({
                     ...payload,
                     createdBy: user.userId,
                     createdAt: now,
                 });
-
-                Alert.alert("保存完了", "新しいステージを作成しました。");
+                await clearDraft();
+                Alert.alert(
+                    "チェックOK。保存完了",
+                    "新しいステージを作成しました。",
+                );
             }
         } catch (error) {
             console.error("Save camera import stage error:", error);
@@ -524,39 +678,42 @@ export default function StageImportScreen({ navigation }: Props) {
 
                 <TextInput
                     mode="outlined"
-                    label="ステージID"
-                    value={stageId}
-                    onChangeText={setStageId}
+                    label="ステージID番号"
+                    value={stageNumber}
+                    onChangeText={setStageNumber}
                     style={styles.input}
-                    placeholder="stage-001"
-                />
-
-                <TextInput
-                    mode="outlined"
-                    label="タイトル"
-                    value={title}
-                    onChangeText={setTitle}
-                    style={styles.input}
-                    placeholder="初級 1"
-                />
-
-                <TextInput
-                    mode="outlined"
-                    label="難易度 1〜5"
-                    value={difficulty}
-                    onChangeText={setDifficulty}
-                    style={styles.input}
+                    placeholder="001"
                     keyboardType="number-pad"
                 />
 
-                <TextInput
-                    mode="outlined"
-                    label="難易度ラベル"
+                <Text style={styles.helperText}>
+                    保存時のステージID:{" "}
+                    {stageNumber.trim() ? formatStageId(stageNumber) : "未入力"}
+                </Text>
+
+                <Text style={styles.helperText}>
+                    保存時のタイトル:{" "}
+                    {stageNumber.trim()
+                        ? formatStageTitle(difficultyLabel, stageNumber)
+                        : "未入力"}
+                </Text>
+
+                <Text style={styles.boardLabel}>難易度ラベル</Text>
+                <SegmentedButtons
                     value={difficultyLabel}
-                    onChangeText={setDifficultyLabel}
-                    style={styles.input}
-                    placeholder="初級"
+                    onValueChange={(value) =>
+                        setDifficultyLabel(value as DifficultyLabel)
+                    }
+                    buttons={DIFFICULTY_LABELS.map((label) => ({
+                        value: label,
+                        label,
+                    }))}
+                    style={styles.segmentedButtons}
                 />
+
+                <Text style={styles.helperText}>
+                    保存時の難易度: {getDifficultyFromLabel(difficultyLabel)}
+                </Text>
 
                 <View style={styles.switchRow}>
                     <Text style={styles.switchLabel}>公開する</Text>
@@ -846,5 +1003,14 @@ const styles = StyleSheet.create({
         lineHeight: 20,
         color: "#6b7280",
         textAlign: "center",
+    },
+    helperText: {
+        fontSize: 13,
+        color: "#6b7280",
+        marginTop: -6,
+        marginBottom: 10,
+    },
+    segmentedButtons: {
+        marginBottom: 10,
     },
 });

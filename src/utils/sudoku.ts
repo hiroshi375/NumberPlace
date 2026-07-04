@@ -61,3 +61,137 @@ export function getGivensCount(puzzle: SudokuBoard) {
 export function createInitialBoardFromPuzzle(puzzle: SudokuBoard): SudokuBoard {
     return cloneBoard(puzzle);
 }
+
+type ValidationResult = {
+    ok: boolean;
+    message?: string;
+};
+
+export function validateStageBoards(
+    puzzle: SudokuBoard,
+    solution: SudokuBoard,
+): ValidationResult {
+    const puzzleValidation = validateNoDuplicateNumbers(puzzle, "問題");
+    if (!puzzleValidation.ok) {
+        return puzzleValidation;
+    }
+
+    const solutionValidation = validateNoDuplicateNumbers(solution, "解答");
+    if (!solutionValidation.ok) {
+        return solutionValidation;
+    }
+
+    const consistencyValidation = validatePuzzleMatchesSolution(
+        puzzle,
+        solution,
+    );
+    if (!consistencyValidation.ok) {
+        return consistencyValidation;
+    }
+
+    return { ok: true };
+}
+
+function validateNoDuplicateNumbers(
+    board: SudokuBoard,
+    label: string,
+): ValidationResult {
+    // 行チェック
+    for (let row = 0; row < 9; row += 1) {
+        const duplicatedNumber = findDuplicatedNumber(board[row]);
+
+        if (duplicatedNumber !== null) {
+            return {
+                ok: false,
+                message: `${label}の${row + 1}行目に同じ数字「${duplicatedNumber}」が存在します。`,
+            };
+        }
+    }
+
+    // 列チェック
+    for (let col = 0; col < 9; col += 1) {
+        const values: number[] = [];
+
+        for (let row = 0; row < 9; row += 1) {
+            values.push(board[row][col]);
+        }
+
+        const duplicatedNumber = findDuplicatedNumber(values);
+
+        if (duplicatedNumber !== null) {
+            return {
+                ok: false,
+                message: `${label}の${col + 1}列目に同じ数字「${duplicatedNumber}」が存在します。`,
+            };
+        }
+    }
+
+    // 3×3マスチェック
+    for (let boxRow = 0; boxRow < 3; boxRow += 1) {
+        for (let boxCol = 0; boxCol < 3; boxCol += 1) {
+            const values: number[] = [];
+
+            for (let row = boxRow * 3; row < boxRow * 3 + 3; row += 1) {
+                for (let col = boxCol * 3; col < boxCol * 3 + 3; col += 1) {
+                    values.push(board[row][col]);
+                }
+            }
+
+            const duplicatedNumber = findDuplicatedNumber(values);
+
+            if (duplicatedNumber !== null) {
+                return {
+                    ok: false,
+                    message: `${label}の${boxRow + 1}段目・${boxCol + 1}列目の3×3マス内に同じ数字「${duplicatedNumber}」が存在します。`,
+                };
+            }
+        }
+    }
+
+    return { ok: true };
+}
+
+function findDuplicatedNumber(values: number[]): number | null {
+    const seen = new Set<number>();
+
+    for (const value of values) {
+        // 0 は空白マスとして扱うため、重複チェック対象外
+        if (value === 0) {
+            continue;
+        }
+
+        if (seen.has(value)) {
+            return value;
+        }
+
+        seen.add(value);
+    }
+
+    return null;
+}
+
+function validatePuzzleMatchesSolution(
+    puzzle: SudokuBoard,
+    solution: SudokuBoard,
+): ValidationResult {
+    for (let row = 0; row < 9; row += 1) {
+        for (let col = 0; col < 9; col += 1) {
+            const puzzleValue = puzzle[row][col];
+            const solutionValue = solution[row][col];
+
+            // 問題側が空欄ならチェック不要
+            if (puzzleValue === 0) {
+                continue;
+            }
+
+            if (puzzleValue !== solutionValue) {
+                return {
+                    ok: false,
+                    message: `問題の${row + 1}行${col + 1}列の数字「${puzzleValue}」と、解答の同じ位置の数字「${solutionValue}」が一致していません。`,
+                };
+            }
+        }
+    }
+
+    return { ok: true };
+}
