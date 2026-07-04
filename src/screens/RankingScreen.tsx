@@ -5,6 +5,7 @@ import {
     FlatList,
     Image,
     ImageSourcePropType,
+    Pressable,
     StyleSheet,
     View,
 } from "react-native";
@@ -18,6 +19,8 @@ type Props = NativeStackScreenProps<RootStackParamList, "Ranking">;
 
 type RankingItem = {
     id: string;
+    stageId: string;
+    stageTitle: string;
     displayName?: string | null;
     score: number;
     elapsedSeconds: number;
@@ -39,21 +42,22 @@ const rankingIconMap: Record<number, ImageSourcePropType> = {
     10: require("../../assets/images/10th_trophy.png"),
 };
 
-function getRankingIcon(rank: number) {
-    return rankingIconMap[rank] ?? rankingIconMap[10];
+function getRankingIcon(rank: number): ImageSourcePropType | null {
+    return rankingIconMap[rank] ?? null;
 }
 
-export default function RankingScreen({ route }: Props) {
+export default function RankingScreen({ route, navigation }: Props) {
     const stageId = route.params?.stageId;
 
     const [items, setItems] = useState<RankingItem[]>([]);
     const [loading, setLoading] = useState(false);
+    const [currentStageTitle, setCurrentStageTitle] = useState("");
 
     const loadRanking = useCallback(async () => {
         setLoading(true);
 
         try {
-            const result = stageId
+            const rankingResult = stageId
                 ? await client.models.RankingEntry.list({
                       filter: {
                           stageId: {
@@ -63,15 +67,35 @@ export default function RankingScreen({ route }: Props) {
                   })
                 : await client.models.RankingEntry.list();
 
-            const rankingItems = (result.data ?? []).map((item: any) => ({
-                id: item.id,
-                displayName: item.displayName,
-                score: item.score,
-                elapsedSeconds: item.elapsedSeconds,
-                mistakes: item.mistakes,
-                hintsUsed: item.hintsUsed,
-                clearedAt: item.clearedAt,
-            }));
+            const stageResult = await client.models.Stage.list();
+
+            const stageTitleMap = new Map<string, string>();
+
+            (stageResult.data ?? []).forEach((stage: any) => {
+                if (stage.stageId && stage.title) {
+                    stageTitleMap.set(stage.stageId, stage.title);
+                }
+            });
+
+            if (stageId) {
+                setCurrentStageTitle(stageTitleMap.get(stageId) ?? stageId);
+            } else {
+                setCurrentStageTitle("");
+            }
+
+            const rankingItems = (rankingResult.data ?? []).map(
+                (item: any) => ({
+                    id: item.id,
+                    stageId: item.stageId,
+                    stageTitle: stageTitleMap.get(item.stageId) ?? item.stageId,
+                    displayName: item.displayName,
+                    score: item.score,
+                    elapsedSeconds: item.elapsedSeconds,
+                    mistakes: item.mistakes,
+                    hintsUsed: item.hintsUsed,
+                    clearedAt: item.clearedAt,
+                }),
+            );
 
             rankingItems.sort((a, b) => {
                 if (b.score !== a.score) {
@@ -116,11 +140,17 @@ export default function RankingScreen({ route }: Props) {
                 {stageId ? "ステージ別ランキング" : "総合ランキング"}
             </Text>
 
+            <Text style={styles.description}>
+                {stageId
+                    ? `ステージ: ${currentStageTitle || stageId}`
+                    : "全ステージのクリア結果を対象にしたランキングです。カードをタップするとステージ別ランキングを表示します。"}
+            </Text>
             <FlatList
                 data={items}
                 keyExtractor={(item) => item.id}
                 refreshing={loading}
                 onRefresh={loadRanking}
+                contentContainerStyle={styles.listContent}
                 ListEmptyComponent={
                     <Text style={styles.emptyText}>
                         ランキングデータがありません。
@@ -130,44 +160,89 @@ export default function RankingScreen({ route }: Props) {
                     const rank = index + 1;
                     const iconSource = getRankingIcon(rank);
 
+                    const isOverallRanking = !stageId;
+
                     return (
-                        <Card style={styles.card}>
-                            <Card.Content>
-                                <View style={styles.row}>
-                                    <View style={styles.iconArea}>
-                                        <Image
-                                            source={iconSource}
-                                            style={styles.rankIcon}
-                                        />
-                                    </View>
+                        <Pressable
+                            disabled={!isOverallRanking}
+                            onPress={() => {
+                                if (!isOverallRanking) {
+                                    return;
+                                }
 
-                                    <View style={styles.nameArea}>
-                                        <Text
-                                            style={styles.name}
-                                            numberOfLines={1}
-                                        >
-                                            {item.displayName ?? "プレイヤー"}
-                                        </Text>
-                                    </View>
-
-                                    <View style={styles.statsArea}>
-                                        <Text style={styles.score}>
-                                            スコア: {item.score}
-                                        </Text>
-                                        <Text style={styles.meta}>
-                                            クリア時間:{" "}
-                                            {formatElapsedTime(
-                                                item.elapsedSeconds,
+                                navigation.push("Ranking", {
+                                    stageId: item.stageId,
+                                });
+                            }}
+                        >
+                            <Card style={styles.card}>
+                                <Card.Content>
+                                    <View style={styles.row}>
+                                        <View style={styles.iconArea}>
+                                            {iconSource ? (
+                                                <Image
+                                                    source={iconSource}
+                                                    style={styles.rankIcon}
+                                                />
+                                            ) : (
+                                                <View style={styles.rankBadge}>
+                                                    <Text
+                                                        style={
+                                                            styles.rankBadgeText
+                                                        }
+                                                    >
+                                                        {rank}
+                                                    </Text>
+                                                </View>
                                             )}
-                                        </Text>
-                                        <Text style={styles.meta}>
-                                            ミス: {item.mistakes ?? 0} / ヒント:{" "}
-                                            {item.hintsUsed ?? 0}
-                                        </Text>
+                                        </View>
+
+                                        <View style={styles.nameArea}>
+                                            <Text
+                                                style={styles.name}
+                                                numberOfLines={1}
+                                            >
+                                                {item.displayName ??
+                                                    "プレイヤー"}
+                                            </Text>
+
+                                            {!stageId && (
+                                                <Text style={styles.tapHint}>
+                                                    タップしてステージ別ランキングへ
+                                                </Text>
+                                            )}
+                                        </View>
+
+                                        <View style={styles.statsArea}>
+                                            <Text style={styles.score}>
+                                                スコア: {item.score}
+                                            </Text>
+
+                                            {!stageId && (
+                                                <Text
+                                                    style={styles.meta}
+                                                    numberOfLines={1}
+                                                >
+                                                    ステージ: {item.stageTitle}
+                                                </Text>
+                                            )}
+
+                                            <Text style={styles.meta}>
+                                                クリア時間:{" "}
+                                                {formatElapsedTime(
+                                                    item.elapsedSeconds,
+                                                )}
+                                            </Text>
+
+                                            <Text style={styles.meta}>
+                                                ミス: {item.mistakes ?? 0} /
+                                                ヒント: {item.hintsUsed ?? 0}
+                                            </Text>
+                                        </View>
                                     </View>
-                                </View>
-                            </Card.Content>
-                        </Card>
+                                </Card.Content>
+                            </Card>
+                        </Pressable>
                     );
                 }}
             />
@@ -185,7 +260,7 @@ const styles = StyleSheet.create({
         fontSize: 24,
         fontWeight: "700",
         color: "#2f4050",
-        marginBottom: 16,
+        marginBottom: 8,
     },
     card: {
         marginBottom: 12,
@@ -228,7 +303,7 @@ const styles = StyleSheet.create({
     },
 
     statsArea: {
-        width: 140,
+        width: 170,
         justifyContent: "center",
         alignItems: "flex-end",
         gap: 4,
@@ -245,5 +320,32 @@ const styles = StyleSheet.create({
         fontSize: 13,
         color: "#4b5563",
         textAlign: "right",
+    },
+    description: {
+        fontSize: 13,
+        color: "#6b7280",
+        marginTop: -8,
+        marginBottom: 16,
+    },
+    tapHint: {
+        fontSize: 11,
+        color: "#6b7280",
+        marginTop: 4,
+    },
+    rankBadge: {
+        width: 64,
+        height: 64,
+        borderRadius: 32,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: "#e5e7eb",
+    },
+    rankBadgeText: {
+        fontSize: 18,
+        fontWeight: "700",
+        color: "#4b5563",
+    },
+    listContent: {
+        paddingBottom: 100,
     },
 });
