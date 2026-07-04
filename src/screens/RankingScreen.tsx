@@ -1,5 +1,6 @@
 import { useFocusEffect } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { getUrl } from "aws-amplify/storage";
 import { useCallback, useState } from "react";
 import {
     FlatList,
@@ -19,8 +20,10 @@ type Props = NativeStackScreenProps<RootStackParamList, "Ranking">;
 
 type RankingItem = {
     id: string;
+    userId: string;
     stageId: string;
     stageTitle: string;
+    profileIconUrl?: string | null;
     displayName?: string | null;
     score: number;
     elapsedSeconds: number;
@@ -57,17 +60,20 @@ export default function RankingScreen({ route, navigation }: Props) {
         setLoading(true);
 
         try {
-            const rankingResult = stageId
-                ? await client.models.RankingEntry.list({
-                      filter: {
-                          stageId: {
-                              eq: stageId,
-                          },
-                      },
-                  })
-                : await client.models.RankingEntry.list();
-
-            const stageResult = await client.models.Stage.list();
+            const [rankingResult, stageResult, profileResult] =
+                await Promise.all([
+                    stageId
+                        ? client.models.RankingEntry.list({
+                              filter: {
+                                  stageId: {
+                                      eq: stageId,
+                                  },
+                              },
+                          })
+                        : client.models.RankingEntry.list(),
+                    client.models.Stage.list(),
+                    client.models.UserProfile.list(),
+                ]);
 
             const stageTitleMap = new Map<string, string>();
 
@@ -77,23 +83,61 @@ export default function RankingScreen({ route, navigation }: Props) {
                 }
             });
 
+            const profileMap = new Map<string, any>();
+
+            (profileResult.data ?? []).forEach((profile: any) => {
+                if (profile.userId) {
+                    profileMap.set(profile.userId, profile);
+                }
+            });
+
             if (stageId) {
                 setCurrentStageTitle(stageTitleMap.get(stageId) ?? stageId);
             } else {
                 setCurrentStageTitle("");
             }
 
-            const rankingItems = (rankingResult.data ?? []).map(
-                (item: any) => ({
-                    id: item.id,
-                    stageId: item.stageId,
-                    stageTitle: stageTitleMap.get(item.stageId) ?? item.stageId,
-                    displayName: item.displayName,
-                    score: item.score,
-                    elapsedSeconds: item.elapsedSeconds,
-                    mistakes: item.mistakes,
-                    hintsUsed: item.hintsUsed,
-                    clearedAt: item.clearedAt,
+            const getProfileIconUrl = async (profile: any) => {
+                const iconPath =
+                    profile?.iconImagePath ??
+                    profile?.iconPath ??
+                    profile?.iconKey;
+
+                if (!iconPath) {
+                    return null;
+                }
+
+                try {
+                    const result = await getUrl({
+                        path: iconPath,
+                    });
+
+                    return result.url.toString();
+                } catch (error) {
+                    console.error("Get profile icon url error:", error);
+                    return null;
+                }
+            };
+
+            const rankingItems = await Promise.all(
+                (rankingResult.data ?? []).map(async (item: any) => {
+                    const profile = profileMap.get(item.userId);
+                    const profileIconUrl = await getProfileIconUrl(profile);
+
+                    return {
+                        id: item.id,
+                        userId: item.userId,
+                        stageId: item.stageId,
+                        stageTitle:
+                            stageTitleMap.get(item.stageId) ?? item.stageId,
+                        profileIconUrl,
+                        displayName: item.displayName ?? profile?.displayName,
+                        score: item.score,
+                        elapsedSeconds: item.elapsedSeconds,
+                        mistakes: item.mistakes,
+                        hintsUsed: item.hintsUsed,
+                        clearedAt: item.clearedAt,
+                    };
                 }),
             );
 
@@ -178,39 +222,65 @@ export default function RankingScreen({ route, navigation }: Props) {
                             <Card style={styles.card}>
                                 <Card.Content>
                                     <View style={styles.row}>
-                                        <View style={styles.iconArea}>
-                                            {iconSource ? (
-                                                <Image
-                                                    source={iconSource}
-                                                    style={styles.rankIcon}
-                                                />
-                                            ) : (
-                                                <View style={styles.rankBadge}>
-                                                    <Text
+                                        <View style={styles.playerArea}>
+                                            <View style={styles.iconArea}>
+                                                {iconSource ? (
+                                                    <Image
+                                                        source={iconSource}
+                                                        style={styles.rankIcon}
+                                                    />
+                                                ) : (
+                                                    <View
+                                                        style={styles.rankBadge}
+                                                    >
+                                                        <Text
+                                                            style={
+                                                                styles.rankBadgeText
+                                                            }
+                                                        >
+                                                            {rank}
+                                                        </Text>
+                                                    </View>
+                                                )}
+                                            </View>
+
+                                            <View style={styles.profileArea}>
+                                                {item.profileIconUrl ? (
+                                                    <Image
+                                                        source={{
+                                                            uri: item.profileIconUrl,
+                                                        }}
                                                         style={
-                                                            styles.rankBadgeText
+                                                            styles.profileIcon
+                                                        }
+                                                    />
+                                                ) : (
+                                                    <View
+                                                        style={
+                                                            styles.profileIconPlaceholder
                                                         }
                                                     >
-                                                        {rank}
-                                                    </Text>
-                                                </View>
-                                            )}
-                                        </View>
+                                                        <Text
+                                                            style={
+                                                                styles.profileIconPlaceholderText
+                                                            }
+                                                        >
+                                                            {(
+                                                                item.displayName ??
+                                                                "P"
+                                                            ).slice(0, 1)}
+                                                        </Text>
+                                                    </View>
+                                                )}
 
-                                        <View style={styles.nameArea}>
-                                            <Text
-                                                style={styles.name}
-                                                numberOfLines={1}
-                                            >
-                                                {item.displayName ??
-                                                    "プレイヤー"}
-                                            </Text>
-
-                                            {!stageId && (
-                                                <Text style={styles.tapHint}>
-                                                    タップしてステージ別ランキングへ
+                                                <Text
+                                                    style={styles.name}
+                                                    numberOfLines={1}
+                                                >
+                                                    {item.displayName ??
+                                                        "プレイヤー"}
                                                 </Text>
-                                            )}
+                                            </View>
                                         </View>
 
                                         <View style={styles.statsArea}>
@@ -278,7 +348,7 @@ const styles = StyleSheet.create({
     },
 
     iconArea: {
-        width: 76,
+        width: 64,
         alignItems: "center",
         justifyContent: "center",
         marginRight: 10,
@@ -293,7 +363,6 @@ const styles = StyleSheet.create({
     nameArea: {
         flex: 1,
         justifyContent: "center",
-        paddingRight: 8,
     },
 
     name: {
@@ -327,11 +396,6 @@ const styles = StyleSheet.create({
         marginTop: -8,
         marginBottom: 16,
     },
-    tapHint: {
-        fontSize: 11,
-        color: "#6b7280",
-        marginTop: 4,
-    },
     rankBadge: {
         width: 64,
         height: 64,
@@ -347,5 +411,40 @@ const styles = StyleSheet.create({
     },
     listContent: {
         paddingBottom: 100,
+    },
+    playerArea: {
+        flex: 1,
+        flexDirection: "row",
+        alignItems: "center",
+        paddingRight: 8,
+    },
+    profileArea: {
+        flex: 1,
+        flexDirection: "row",
+        alignItems: "center",
+    },
+
+    profileIcon: {
+        width: 32,
+        height: 32,
+        borderRadius: 16,
+        marginRight: 8,
+        backgroundColor: "#e5e7eb",
+    },
+
+    profileIconPlaceholder: {
+        width: 32,
+        height: 32,
+        borderRadius: 16,
+        marginRight: 8,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: "#dbeafe",
+    },
+
+    profileIconPlaceholderText: {
+        fontSize: 14,
+        fontWeight: "700",
+        color: "#2f4050",
     },
 });
