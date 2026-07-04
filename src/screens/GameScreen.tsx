@@ -742,7 +742,7 @@ const styles = StyleSheet.create({
     },
     content: {
         padding: 12,
-        paddingBottom: 24,
+        paddingBottom: 80,
     },
     infoCard: {
         marginBottom: 8,
