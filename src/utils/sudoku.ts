@@ -291,3 +291,44 @@ export function fillSingleCandidateCells(board: SudokuBoard): {
         filledCount,
     };
 }
+
+export function fillOneSingleCandidateCell(board: SudokuBoard): {
+    nextBoard: SudokuBoard;
+    filledCell: {
+        row: number;
+        col: number;
+        value: number;
+    } | null;
+} {
+    const nextBoard = cloneBoard(board);
+
+    for (let row = 0; row < 9; row += 1) {
+        for (let col = 0; col < 9; col += 1) {
+            if (nextBoard[row][col] !== 0) {
+                continue;
+            }
+
+            const candidates = getAutoMemoNumbers(nextBoard, row, col);
+
+            if (candidates.length === 1) {
+                const value = candidates[0];
+
+                nextBoard[row][col] = value;
+
+                return {
+                    nextBoard,
+                    filledCell: {
+                        row,
+                        col,
+                        value,
+                    },
+                };
+            }
+        }
+    }
+
+    return {
+        nextBoard,
+        filledCell: null,
+    };
+}

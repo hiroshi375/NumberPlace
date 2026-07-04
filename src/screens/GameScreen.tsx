@@ -1,3 +1,4 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useFocusEffect } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { getCurrentUser } from "aws-amplify/auth";
@@ -32,14 +33,12 @@ import {
     createAutoMemoBoard,
     createEmptyMemoBoard,
     createInitialBoardFromPuzzle,
-    fillSingleCandidateCells,
+    fillOneSingleCandidateCell,
     isBoardCleared,
     isGivenCell,
     parseBoardJson,
 } from "../utils/sudoku";
 import { formatElapsedTime } from "../utils/time";
-
-import AsyncStorage from "@react-native-async-storage/async-storage";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Game">;
 
@@ -52,6 +51,8 @@ type StageData = {
     puzzleJson: string;
     solutionJson: string;
 };
+
+const AUTO_FILL_INTERVAL_MS = 800;
 
 export default function GameScreen({ route, navigation }: Props) {
     const { width } = useWindowDimensions();
@@ -512,17 +513,23 @@ export default function GameScreen({ route, navigation }: Props) {
             return;
         }
 
-        const { nextBoard, filledCount } = fillSingleCandidateCells(board);
+        const timerId = setTimeout(() => {
+            const { nextBoard, filledCell } = fillOneSingleCandidateCell(board);
 
-        if (filledCount === 0) {
-            return;
-        }
+            if (!filledCell) {
+                return;
+            }
 
-        setBoard(nextBoard);
+            setBoard(nextBoard);
+            setSelectedRow(filledCell.row);
+            setSelectedCol(filledCell.col);
 
-        if (isBoardCleared(nextBoard, solution)) {
-            void handleClear(nextBoard);
-        }
+            if (isBoardCleared(nextBoard, solution)) {
+                void handleClear(nextBoard);
+            }
+        }, AUTO_FILL_INTERVAL_MS);
+
+        return () => clearTimeout(timerId);
 
         // handleClear を依存配列に入れると毎回再生成されて不要に再実行されやすいため除外
         // eslint-disable-next-line react-hooks/exhaustive-deps
