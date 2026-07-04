@@ -18,6 +18,7 @@ import SudokuBoard from "../components/SudokuBoard";
 import { client } from "../lib/client";
 
 import {
+    AUTO_FILL_ENABLED_STORAGE_KEY,
     AUTO_MEMO_ENABLED_STORAGE_KEY,
     HIGHLIGHT_ENABLED_STORAGE_KEY,
 } from "../constants/settings";
@@ -67,6 +68,7 @@ export default function GameScreen({ route, navigation }: Props) {
     const [board, setBoard] = useState<SudokuBoardType>([]);
     const [memos, setMemos] = useState<MemoBoard>(createEmptyMemoBoard());
     const [isAutoMemoEnabled, setIsAutoMemoEnabled] = useState(false);
+    const [isAutoFillEnabled, setIsAutoFillEnabled] = useState(false);
     const [isHighlightEnabled, setIsHighlightEnabled] = useState(true);
 
     const [selectedRow, setSelectedRow] = useState<number | null>(null);
@@ -231,13 +233,16 @@ export default function GameScreen({ route, navigation }: Props) {
 
     const loadSettings = useCallback(async () => {
         try {
-            const [highlightValue, autoMemoValue] = await Promise.all([
-                AsyncStorage.getItem(HIGHLIGHT_ENABLED_STORAGE_KEY),
-                AsyncStorage.getItem(AUTO_MEMO_ENABLED_STORAGE_KEY),
-            ]);
+            const [highlightValue, autoMemoValue, autoFillValue] =
+                await Promise.all([
+                    AsyncStorage.getItem(HIGHLIGHT_ENABLED_STORAGE_KEY),
+                    AsyncStorage.getItem(AUTO_MEMO_ENABLED_STORAGE_KEY),
+                    AsyncStorage.getItem(AUTO_FILL_ENABLED_STORAGE_KEY),
+                ]);
 
             setIsHighlightEnabled(highlightValue !== "false");
             setIsAutoMemoEnabled(autoMemoValue === "true");
+            setIsAutoFillEnabled(autoFillValue === "true");
         } catch (error) {
             console.error("Load settings error:", error);
         }
@@ -505,6 +510,7 @@ export default function GameScreen({ route, navigation }: Props) {
     useEffect(() => {
         if (
             !isAutoMemoEnabled ||
+            !isAutoFillEnabled ||
             isPaused ||
             isCleared ||
             board.length !== 9 ||
@@ -512,7 +518,6 @@ export default function GameScreen({ route, navigation }: Props) {
         ) {
             return;
         }
-
         const timerId = setTimeout(() => {
             const { nextBoard, filledCell } = fillOneSingleCandidateCell(board);
 
@@ -533,7 +538,14 @@ export default function GameScreen({ route, navigation }: Props) {
 
         // handleClear を依存配列に入れると毎回再生成されて不要に再実行されやすいため除外
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [board, isAutoMemoEnabled, isPaused, isCleared, solution]);
+    }, [
+        board,
+        isAutoMemoEnabled,
+        isAutoFillEnabled,
+        isPaused,
+        isCleared,
+        solution,
+    ]);
 
     const handlePause = () => {
         Alert.alert("確認", "ゲームを一時停止しますか？", [
@@ -616,7 +628,8 @@ export default function GameScreen({ route, navigation }: Props) {
 
                             <View style={styles.infoGridRight}>
                                 <Text style={styles.infoText}>
-                                    自動メモ: {isAutoMemoEnabled ? "ON" : "OFF"}
+                                    メモ: {isAutoMemoEnabled ? "ON" : "OFF"} /
+                                    入力: {isAutoFillEnabled ? "ON" : "OFF"}
                                 </Text>
                             </View>
                         </View>

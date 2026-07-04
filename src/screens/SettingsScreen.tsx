@@ -4,6 +4,7 @@ import { Alert, StyleSheet, View } from "react-native";
 import { Card, Switch, Text } from "react-native-paper";
 
 import {
+    AUTO_FILL_ENABLED_STORAGE_KEY,
     AUTO_MEMO_ENABLED_STORAGE_KEY,
     HIGHLIGHT_ENABLED_STORAGE_KEY,
 } from "../constants/settings";
@@ -11,20 +12,21 @@ import {
 export default function SettingsScreen() {
     const [isHighlightEnabled, setIsHighlightEnabled] = useState(true);
     const [isAutoMemoEnabled, setIsAutoMemoEnabled] = useState(false);
+    const [isAutoFillEnabled, setIsAutoFillEnabled] = useState(false);
     const [isLoading, setIsLoading] = useState(true);
 
     const loadSettings = useCallback(async () => {
         try {
-            const [highlightValue, autoMemoValue] = await Promise.all([
-                AsyncStorage.getItem(HIGHLIGHT_ENABLED_STORAGE_KEY),
-                AsyncStorage.getItem(AUTO_MEMO_ENABLED_STORAGE_KEY),
-            ]);
+            const [highlightValue, autoMemoValue, autoFillValue] =
+                await Promise.all([
+                    AsyncStorage.getItem(HIGHLIGHT_ENABLED_STORAGE_KEY),
+                    AsyncStorage.getItem(AUTO_MEMO_ENABLED_STORAGE_KEY),
+                    AsyncStorage.getItem(AUTO_FILL_ENABLED_STORAGE_KEY),
+                ]);
 
-            // 未設定の場合はハイライトON
             setIsHighlightEnabled(highlightValue !== "false");
-
-            // 未設定の場合は自動メモOFF
             setIsAutoMemoEnabled(autoMemoValue === "true");
+            setIsAutoFillEnabled(autoFillValue === "true");
         } catch (error) {
             console.error("Load settings error:", error);
             Alert.alert("エラー", "設定の読み込みに失敗しました。");
@@ -59,9 +61,32 @@ export default function SettingsScreen() {
                 AUTO_MEMO_ENABLED_STORAGE_KEY,
                 String(value),
             );
+
+            if (!value) {
+                setIsAutoFillEnabled(false);
+
+                await AsyncStorage.setItem(
+                    AUTO_FILL_ENABLED_STORAGE_KEY,
+                    "false",
+                );
+            }
         } catch (error) {
             console.error("Save auto memo setting error:", error);
             Alert.alert("エラー", "自動メモ設定の保存に失敗しました。");
+        }
+    };
+
+    const handleChangeAutoFill = async (value: boolean) => {
+        try {
+            setIsAutoFillEnabled(value);
+
+            await AsyncStorage.setItem(
+                AUTO_FILL_ENABLED_STORAGE_KEY,
+                String(value),
+            );
+        } catch (error) {
+            console.error("Save auto fill setting error:", error);
+            Alert.alert("エラー", "自動入力設定の保存に失敗しました。");
         }
     };
 
@@ -108,6 +133,25 @@ export default function SettingsScreen() {
                         <Switch
                             value={isAutoMemoEnabled}
                             onValueChange={handleChangeAutoMemo}
+                        />
+                    </View>
+
+                    <View style={styles.separator} />
+
+                    <View style={styles.settingRow}>
+                        <View style={styles.settingTextArea}>
+                            <Text style={styles.settingTitle}>
+                                候補1つを自動入力
+                            </Text>
+                            <Text style={styles.settingDescription}>
+                                自動メモで候補数字が1つだけになったセルを、自動で入力します。
+                            </Text>
+                        </View>
+
+                        <Switch
+                            value={isAutoFillEnabled}
+                            onValueChange={handleChangeAutoFill}
+                            disabled={!isAutoMemoEnabled}
                         />
                     </View>
                 </Card.Content>
